@@ -71,7 +71,7 @@ jobs:
         arch: ${{ fromJSON(inputs.arch == 'all' && '["aarch64","x86_64"]' || format('["{0}"]', inputs.arch)) }}
     runs-on: ${{ matrix.arch == 'aarch64' && 'macos-15' || 'macos-15-intel' }}
     # Source-building Homebrew dependencies for the lower deployment target takes longer than a bottle install.
-    timeout-minutes: 120
+    timeout-minutes: 360
     steps:
       - name: Resolve the tag
         id: rel
@@ -163,19 +163,14 @@ jobs:
           set -euo pipefail
           # The Intel macOS runner image installs Python.org's 3.15 into
           # /Library/Frameworks and leaves links in /usr/local/bin. Homebrew's
-          # python@3.15 (a dependency of current mpv) collides with those links;
-          # its install then leaves `python -m pip` resolving the runner's pip
-          # package, which has no `pip.__main__`. Unlink Homebrew's older generic
-          # Python links and remove only the Python.org 3.15 links so Homebrew
-          # can link its own interpreter cleanly when resolving mpv.
+          # python@3.15 collides with those links and can then resolve the
+          # runner's broken `pip` package. Unlink Homebrew's older generic
+          # Python links before installing, then explicitly overwrite the
+          # runner's 3.15 links with Homebrew's interpreter before mpv installs
+          # gobject-introspection and invokes pip.
           brew unlink python@3.14 || true
-          for path in /usr/local/bin/*; do
-            [ -L "$path" ] || continue
-            target="$(readlink "$path")"
-            case "$target" in
-              /Library/Frameworks/Python.framework/Versions/3.15/*) rm "$path" ;;
-            esac
-          done
+          brew install python@3.15 || true
+          brew link --overwrite python@3.15
           brew install mpv dylibbundler pkgconf
           PREFIX="$(brew --prefix)"
           # The formula could stop shipping libmpv (it is a build option, not the formula's point).
