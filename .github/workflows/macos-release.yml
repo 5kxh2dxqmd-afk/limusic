@@ -161,6 +161,21 @@ jobs:
           HOMEBREW_NO_ENV_HINTS: "1"
         run: |
           set -euo pipefail
+          # The Intel macOS runner image installs Python.org's 3.15 into
+          # /Library/Frameworks and leaves links in /usr/local/bin. Homebrew's
+          # python@3.15 (a dependency of current mpv) collides with those links;
+          # its install then leaves `python -m pip` resolving the runner's pip
+          # package, which has no `pip.__main__`. Unlink Homebrew's older generic
+          # Python links and remove only the Python.org 3.15 links so Homebrew
+          # can link its own interpreter cleanly when resolving mpv.
+          brew unlink python@3.14 || true
+          for path in /usr/local/bin/*; do
+            [ -L "$path" ] || continue
+            target="$(readlink "$path")"
+            case "$target" in
+              /Library/Frameworks/Python.framework/Versions/3.15/*) rm "$path" ;;
+            esac
+          done
           brew install mpv dylibbundler pkgconf
           PREFIX="$(brew --prefix)"
           # The formula could stop shipping libmpv (it is a build option, not the formula's point).
