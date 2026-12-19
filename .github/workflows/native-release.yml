@@ -27,7 +27,7 @@ name: Native release
 # - Windows: the setup, both. The updater runs it silently once the app has quit.
 # - macOS: the .dmg to download; the .app.tar.gz for the updater, which swaps the .app whole.
 # latest.json carries only the installers' keys (linux-x86_64-appimage, windows-x86_64-nsis,
-# darwin-aarch64-app). The bare linux-x86_64 / windows-x86_64 / darwin-aarch64 keys stay out: test
+# darwin-aarch64-app, darwin-x86_64-app). The bare platform keys stay out: test
 # builds from before the installers read those and could not install what they would point at.
 #
 # Run, with native/Cargo.toml's version already bumped to it and pushed:
@@ -138,7 +138,7 @@ jobs:
             local names n
             names="$(api "actions/runs/$1/artifacts?per_page=50" \
               --jq '.artifacts[] | select(.expired | not) | .name')" || return 1
-            for n in limusic-native-linux limusic-native-windows-setup limusic-native-macos; do
+            for n in limusic-native-linux limusic-native-windows-setup limusic-native-macos-aarch64 limusic-native-macos-x86_64; do
               grep -qx "$n" <<<"$names" || return 1
             done
           }
@@ -253,14 +253,18 @@ jobs:
           P="out/limusic-native-$VERSION"
           mv dist/limusic-native-linux/limusic-native-x86_64.AppImage "$P-linux-x86_64.AppImage"
           mv dist/limusic-native-windows-setup/limusic-native-setup.exe "$P-windows-x86_64-setup.exe"
-          mv dist/limusic-native-macos/Limusic-Native.dmg "$P-macos-aarch64.dmg"
-          mv dist/limusic-native-macos/Limusic-Native.app.tar.gz "$P-macos-aarch64.app.tar.gz"
+          mv dist/limusic-native-macos-aarch64/Limusic-Native.dmg "$P-macos-aarch64.dmg"
+          mv dist/limusic-native-macos-aarch64/Limusic-Native.app.tar.gz "$P-macos-aarch64.app.tar.gz"
+          mv dist/limusic-native-macos-x86_64/Limusic-Native.dmg "$P-macos-x86_64.dmg"
+          mv dist/limusic-native-macos-x86_64/Limusic-Native.app.tar.gz "$P-macos-x86_64.app.tar.gz"
           cmp -s -n 4 "$P-linux-x86_64.AppImage" <(printf '\177ELF') \
             && cmp -s -i 8:0 -n 3 "$P-linux-x86_64.AppImage" <(printf 'AI\002') \
             || { echo "::error::not an AppImage"; exit 1; }
           cmp -s -n 2 "$P-windows-x86_64-setup.exe" <(printf MZ) || { echo "::error::not a Windows exe"; exit 1; }
           [ "$(tail -c 512 "$P-macos-aarch64.dmg" | head -c 4)" = koly ] || { echo "::error::not a dmg"; exit 1; }
+          [ "$(tail -c 512 "$P-macos-x86_64.dmg" | head -c 4)" = koly ] || { echo "::error::not an Intel dmg"; exit 1; }
           tar tzf "$P-macos-aarch64.app.tar.gz" | grep -x 'Limusic Native.app/Contents/MacOS/limusic-native' >/dev/null
+          tar tzf "$P-macos-x86_64.app.tar.gz" | grep -x 'Limusic Native.app/Contents/MacOS/limusic-native' >/dev/null
           ls -l out
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -296,10 +300,11 @@ jobs:
           jq -n --arg v "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --argjson linux "$(entry "$P-linux-x86_64.AppImage")" \
             --argjson windows "$(entry "$P-windows-x86_64-setup.exe")" \
-            --argjson mac "$(entry "$P-macos-aarch64.app.tar.gz")" \
+          --argjson mac_arm "$(entry "$P-macos-aarch64.app.tar.gz")" \
+          --argjson mac_intel "$(entry "$P-macos-x86_64.app.tar.gz")" \
             '{version: $v, notes: "", pub_date: $date,
               platforms: {"linux-x86_64-appimage": $linux, "windows-x86_64-nsis": $windows,
-                          "darwin-aarch64-app": $mac}}' \
+                          "darwin-aarch64-app": $mac_arm, "darwin-x86_64-app": $mac_intel}}' \
             > out/latest.json
           cat out/latest.json
 

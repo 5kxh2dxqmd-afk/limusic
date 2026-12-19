@@ -225,9 +225,18 @@ jobs:
           retention-days: 14
 
   macos:
-    # Apple Silicon only, like macos-release.yml; the runner's macOS is the floor.
-    runs-on: macos-15
-    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
     steps:
       - uses: actions/checkout@v4
 
@@ -247,6 +256,11 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
+          if [ "${{ matrix.arch }}" = x86_64 ]; then
+            brew unlink python@3.14 || true
+            brew install python@3.15 || true
+            brew link --overwrite python@3.15
+          fi
           brew install mpv dylibbundler pkgconf
           echo "LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
           # The rebuilt libavfilter's cache key: the FFmpeg source and the bottle it must match.
@@ -292,10 +306,10 @@ jobs:
       # dylibbundler asks on stdin when it cannot find a library and spins on EOF: the timeout ends it.
       - name: Limusic Native.app
         timeout-minutes: 10
-        run: native/packaging/macos/bundle.sh target/release macos
+        run: native/packaging/macos/bundle.sh target/release "macos-${{ matrix.arch }}" 14.0
 
       - uses: actions/upload-artifact@v4
         with:
-          name: limusic-native-macos
-          path: macos/
+          name: limusic-native-macos-${{ matrix.arch }}
+          path: macos-${{ matrix.arch }}/
           retention-days: 14

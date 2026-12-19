@@ -4,19 +4,19 @@
 # the updater swaps in whole. The regular app is bundled the same way in
 # .github/workflows/macos-release.yml: its comments give the why of every step and every guard here.
 #
-#   native/packaging/macos/bundle.sh <folder holding limusic-native and limusic-login> <out folder>
+#   native/packaging/macos/bundle.sh <folder holding limusic-native and limusic-login> <out folder> <minimum macOS>
 #
 # Run lavfilter.sh first. Needs Homebrew's mpv and dylibbundler, and Xcode's command line tools.
 # Writes <out>/Limusic-Native.dmg and <out>/Limusic-Native.app.tar.gz.
 #
-# The libraries inside are Homebrew's, built for the runner's macOS (macos-15), so that is the floor:
-# LSMinimumSystemVersion in Info.plist moves with the runner.
+# The macOS build floor is passed in explicitly and applied to every Mach-O as well as Info.plist.
 #
 # Runs under macOS's bash 3.2: no mapfile, no associative arrays.
 set -euo pipefail
-[ $# = 2 ] || { echo "usage: $0 <bin folder> <out folder>" >&2; exit 2; }
+[ $# = 3 ] || { echo "usage: $0 <bin folder> <out folder> <minimum macOS>" >&2; exit 2; }
 BIN="$(cd "$1" && pwd)"
 OUT="$(mkdir -p "$2" && cd "$2" && pwd)"
+MIN_VERSION="$3"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 BREW="$(brew --prefix)"
@@ -28,7 +28,7 @@ APP="$work/Limusic Native.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/limusic-native" "$BIN/limusic-login" "$APP/Contents/MacOS/"
 cp "$ROOT/src-tauri/icons/icon.icns" "$APP/Contents/Resources/icon.icns"
-sed "s/@VERSION@/$VERSION/g" "$HERE/Info.plist" > "$APP/Contents/Info.plist"
+sed -e "s/@VERSION@/$VERSION/g" -e "s/@MIN_VERSION@/$MIN_VERSION/g" "$HERE/Info.plist" > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
 
 # Every non-system library either binary links, copied into Frameworks with its install name
@@ -40,6 +40,17 @@ dylibbundler -cd -of -b \
   -p "@executable_path/../Frameworks" \
   -s "$BREW/lib" < /dev/null
 echo "bundled $(ls "$APP/Contents/Frameworks" | wc -l | tr -d ' ') libraries"
+
+# Homebrew bottles can carry the runner OS as their load-command minimum even when their APIs work
+# on the requested floor. Re-stamp the whole bundle before signing, matching the regular app's
+# release workflow. The runtime floor is also declared in Info.plist.
+SDK="$(xcrun --show-sdk-version)"
+find "$APP" -type f -print0 | while IFS= read -r -d '' f; do
+  file "$f" | grep -q 'Mach-O' || continue
+  tmp="$f.floor"
+  vtool -set-build-version macos "$MIN_VERSION" "$SDK" -replace -output "$tmp" "$f"
+  mv "$tmp" "$f"
+done
 
 # #944: the libavfilter that loads must be the rebuilt one, with every filter Reverb uses.
 set -- "$APP"/Contents/Frameworks/libavfilter.12*.dylib
